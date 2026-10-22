@@ -218,8 +218,8 @@ defmodule Quantity.TraceTest do
     test "renders formulas with inline operands and an aligned label column" do
       assert Trace.explain(invoice_line()) == """
              12.500 DKK = round(12.50000 DKK, 3)
-             └─ 12.50000 DKK = 5.0000 kWh × 2.5 DKK/kWh  conversion factor
-                └─ 5.0000 kWh = 10.000 kWh × 0.5         reduction factor
+             └─ 12.50000 DKK = 5.0000 kWh * 2.5 DKK/kWh  conversion factor
+                └─ 5.0000 kWh = 10.000 kWh * 0.5         reduction factor
                    └─ 10.000 kWh                         device_id: 7\
              """
     end
@@ -236,22 +236,28 @@ defmodule Quantity.TraceTest do
 
       assert Trace.explain(total) == """
              1262 units = 1242 units + 20 units
-             ├─ 1242 units = 1362 units − 120 units  usage · room: Stue
+             ├─ 1242 units = 1362 units - 120 units  usage · room: Stue
              │  ├─ 1362 units                        date: 2025-12-31 · reading: end
              │  └─ 120 units                         date: 2025-01-01 · reading: start
-             └─ 20 units = 10 units × 2\
+             └─ 20 units = 10 units * 2\
              """
     end
 
     test "formulas for the remaining operations" do
       q = Quantity.annotate(~Q[-4 m], %{})
 
-      assert Trace.explain(Quantity.div(q, 2)) == "-2 m = -4 m ÷ 2"
-      assert Trace.explain(Quantity.inverse(q)) == "-0.25 1/m = 1 ÷ -4 m"
+      assert Trace.explain(Quantity.div(q, 2)) == "-2 m = -4 m / 2"
+      assert Trace.explain(Quantity.inverse(q)) == "-0.25 1/m = 1 / -4 m"
       assert Trace.explain(Quantity.abs(q)) == "4 m = |-4 m|"
 
       converted = ~Q[1234E3 Wh] |> Quantity.annotate(%{}) |> Quantity.convert_unit("MWh", 6)
-      assert Trace.explain(converted) == "1.234 MWh = 1234E3 Wh → MWh"
+      assert Trace.explain(converted) == "1.234 MWh = 1234E3 Wh / 10^6"
+
+      to_mm = ~Q[25.2 m] |> Quantity.annotate(%{}) |> Quantity.convert_unit("mm", -3)
+      assert Trace.explain(to_mm) == "252E2 mm = 25.2 m * 10^3"
+
+      renamed = ~Q[5 kWh] |> Quantity.annotate(%{}) |> Quantity.convert_unit("kilowatt_hour", 0)
+      assert Trace.explain(renamed) == "5 kilowatt_hour = 5 kWh"
 
       few = Quantity.sum!([q, ~Q[1 m], ~Q[2 m]])
       assert Trace.explain(few) == "-1 m = -4 m + 1 m + 2 m"

@@ -16,7 +16,7 @@ defmodule Quantity.Trace do
   ...> |> Quantity.Trace.explain()
   ~S'''
   5.00 kWh = round(5.0000 kWh, 2)
-  └─ 5.0000 kWh = 10.000 kWh × 0.5  reduction factor
+  └─ 5.0000 kWh = 10.000 kWh * 0.5  reduction factor
      └─ 10.000 kWh                  device_id: 7
   '''
   |> String.trim_trailing()
@@ -145,13 +145,22 @@ defmodule Quantity.Trace do
   defp describe(trace), do: value_string(trace) <> " = " <> formula(trace)
 
   defp formula(%{op: :add, operands: [a, b]}), do: "#{value_string(a)} + #{value_string(b)}"
-  defp formula(%{op: :sub, operands: [a, b]}), do: "#{value_string(a)} − #{value_string(b)}"
-  defp formula(%{op: :mult, operands: [a, b]}), do: "#{value_string(a)} × #{value_string(b)}"
-  defp formula(%{op: :div, operands: [a, b]}), do: "#{value_string(a)} ÷ #{value_string(b)}"
-  defp formula(%{op: :inverse, operands: [a]}), do: "1 ÷ #{value_string(a)}"
+  defp formula(%{op: :sub, operands: [a, b]}), do: "#{value_string(a)} - #{value_string(b)}"
+  defp formula(%{op: :mult, operands: [a, b]}), do: "#{value_string(a)} * #{value_string(b)}"
+  defp formula(%{op: :div, operands: [a, b]}), do: "#{value_string(a)} / #{value_string(b)}"
+  defp formula(%{op: :inverse, operands: [a]}), do: "1 / #{value_string(a)}"
   defp formula(%{op: :abs, operands: [a]}), do: "|#{value_string(a)}|"
   defp formula(%{op: :round, operands: [a], args: args}), do: "round(#{value_string(a)}, #{args[:decimals]})"
-  defp formula(%{op: :convert_unit, operands: [a], args: args}), do: "#{value_string(a)} → #{args[:unit]}"
+
+  defp formula(%{op: :convert_unit, operands: [a], args: args}) do
+    exponent = args[:exponent]
+
+    cond do
+      exponent > 0 -> "#{value_string(a)} / 10^#{exponent}"
+      exponent < 0 -> "#{value_string(a)} * 10^#{-exponent}"
+      true -> value_string(a)
+    end
+  end
 
   defp formula(%{op: :sum, operands: operands}) when operands != [] and length(operands) <= @max_inline_sum_operands do
     Enum.map_join(operands, " + ", &value_string/1)

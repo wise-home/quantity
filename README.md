@@ -169,8 +169,8 @@ invoice_line =
 
 Quantity.Trace.explain(invoice_line) |> IO.puts()
 # 12.500 DKK = round(12.50000 DKK, 3)
-# └─ 12.50000 DKK = 5.0000 kWh × 2.5 DKK/kWh  conversion factor
-#    └─ 5.0000 kWh = 10.000 kWh × 0.5         reduction factor
+# └─ 12.50000 DKK = 5.0000 kWh * 2.5 DKK/kWh  conversion factor
+#    └─ 5.0000 kWh = 10.000 kWh * 0.5         reduction factor
 #       └─ 10.000 kWh                         device_id: 7 · from: 2026-01-01 · to: 2026-01-31
 
 Quantity.Trace.to_map(invoice_line)
