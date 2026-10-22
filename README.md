@@ -168,16 +168,16 @@ invoice_line =
 # #Quantity<12.500 DKK, traced>
 
 Quantity.Trace.explain(invoice_line) |> IO.puts()
-# 12.500 DKK = round (decimals: 3)
-#   12.50000 DKK = mult %{name: "conversion factor"}
-#     5.0000 kWh = mult %{name: "reduction factor"}
-#       10.000 kWh %{to: ~D[2026-01-31], from: ~D[2026-01-01], device_id: 7}
-#       0.5
-#     2.5 DKK/kWh
+# 12.500 DKK = round(12.50000 DKK, 3)
+# └─ 12.50000 DKK = 5.0000 kWh × 2.5 DKK/kWh  conversion factor
+#    └─ 5.0000 kWh = 10.000 kWh × 0.5         reduction factor
+#       └─ 10.000 kWh                         device_id: 7 · from: 2026-01-01 · to: 2026-01-31
 
 Quantity.Trace.to_map(invoice_line)
 # %{"version" => 1, "trace" => %{"op" => "round", "value" => "12.500 DKK", ...}}
 ```
+
+`explain/1` writes each step as a formula with its operands inline, and shows metadata in a label column (`name` first, then the other keys alphabetically). Operands with their own history or metadata are expanded below their step.
 
 The trace is a tree of `Quantity.Trace` structs in the `trace` field, where each node holds the result at that step. Untraced quantities and scalars used along the way appear as leaves without metadata. `equals?/2`, `compare/2`, `to_string/1` and JSON encoding ignore the trace, but a traced quantity is not `==` to its untraced counterpart.
 

@@ -215,15 +215,57 @@ defmodule Quantity.TraceTest do
   end
 
   describe "explain/1" do
-    test "renders an indented tree" do
+    test "renders formulas with inline operands and an aligned label column" do
       assert Trace.explain(invoice_line()) == """
-             12.500 DKK = round (decimals: 3)
-               12.50000 DKK = mult %{name: "conversion factor"}
-                 5.0000 kWh = mult %{name: "reduction factor"}
-                   10.000 kWh %{device_id: 7}
-                   0.5
-                 2.5 DKK/kWh\
+             12.500 DKK = round(12.50000 DKK, 3)
+             └─ 12.50000 DKK = 5.0000 kWh × 2.5 DKK/kWh  conversion factor
+                └─ 5.0000 kWh = 10.000 kWh × 0.5         reduction factor
+                   └─ 10.000 kWh                         device_id: 7\
              """
+    end
+
+    test "draws siblings with tree lines and expands only operands with operands or meta" do
+      start_reading = Quantity.annotate(~Q[120 units], reading: :start, date: ~D[2025-01-01])
+      end_reading = Quantity.annotate(~Q[1362 units], reading: :end, date: ~D[2025-12-31])
+      other = ~Q[10 units] |> Quantity.annotate(%{}) |> Quantity.mult(2)
+
+      total =
+        end_reading
+        |> Quantity.sub!(start_reading, meta: %{name: "usage", room: "Stue"})
+        |> Quantity.add!(other)
+
+      assert Trace.explain(total) == """
+             1262 units = 1242 units + 20 units
+             ├─ 1242 units = 1362 units − 120 units  usage · room: Stue
+             │  ├─ 1362 units                        date: 2025-12-31 · reading: end
+             │  └─ 120 units                         date: 2025-01-01 · reading: start
+             └─ 20 units = 10 units × 2\
+             """
+    end
+
+    test "formulas for the remaining operations" do
+      q = Quantity.annotate(~Q[-4 m], %{})
+
+      assert Trace.explain(Quantity.div(q, 2)) == "-2 m = -4 m ÷ 2"
+      assert Trace.explain(Quantity.inverse(q)) == "-0.25 1/m = 1 ÷ -4 m"
+      assert Trace.explain(Quantity.abs(q)) == "4 m = |-4 m|"
+
+      converted = ~Q[1234E3 Wh] |> Quantity.annotate(%{}) |> Quantity.convert_unit("MWh", 6)
+      assert Trace.explain(converted) == "1.234 MWh = 1234E3 Wh → MWh"
+
+      few = Quantity.sum!([q, ~Q[1 m], ~Q[2 m]])
+      assert Trace.explain(few) == "-1 m = -4 m + 1 m + 2 m"
+
+      many = Quantity.sum!([q | List.duplicate(~Q[1 m], 4)])
+      assert Trace.explain(many) == "0 m = sum of 5"
+
+      assert Trace.explain(Quantity.sum!([], 0, "m", meta: %{name: "none"})) == "0 m = sum of 0  none"
+    end
+
+    test "formats meta values without inspect where possible" do
+      q = Quantity.annotate(~Q[1 m], name: :thing, list: [1, 2], map: %{a: 1}, missing: nil, quantity: ~Q[2 m])
+
+      assert Trace.explain(q) == "1 m  thing · list: [1, 2] · map: %{a: 1} · missing: nil · quantity: 2 m"
     end
   end
 end

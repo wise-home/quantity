@@ -15,10 +15,9 @@ defmodule Quantity.Trace do
   ...> |> Quantity.round(2)
   ...> |> Quantity.Trace.explain()
   ~S'''
-  5.00 kWh = round (decimals: 2)
-    5.0000 kWh = mult %{name: "reduction factor"}
-      10.000 kWh %{device_id: 7}
-      0.5
+  5.00 kWh = round(5.0000 kWh, 2)
+  └─ 5.0000 kWh = 10.000 kWh × 0.5  reduction factor
+     └─ 10.000 kWh                  device_id: 7
   '''
   |> String.trim_trailing()
   """
@@ -103,27 +102,83 @@ defmodule Quantity.Trace do
   end
 
   @doc """
-  Renders the trace as an indented, human-readable tree with the result first and its operands below.
+  Renders the trace as a human-readable tree, one formula per line with the result first.
+
+  Metadata is shown in a right-aligned label column: `:name` first without its key, then the remaining keys
+  alphabetically. Operands without operands and metadata, such as scalars, only appear inline in their formula.
   """
   @spec explain(Quantity.t() | t) :: String.t()
   def explain(%Quantity{} = quantity), do: quantity |> to_node() |> explain()
-  def explain(%__MODULE__{} = trace), do: trace |> explain_lines(0) |> Enum.join("\n")
 
-  defp explain_lines(trace, depth) do
-    line = String.duplicate("  ", depth) <> value_string(trace) <> op_string(trace) <> meta_string(trace.meta)
-    [line | Enum.flat_map(trace.operands, &explain_lines(&1, depth + 1))]
+  def explain(%__MODULE__{} = trace) do
+    rows = explain_rows(trace, "", "")
+    width = rows |> Enum.map(fn {left, _label} -> String.length(left) end) |> Enum.max()
+
+    Enum.map_join(rows, "\n", fn
+      {left, ""} -> left
+      {left, label} -> String.pad_trailing(left, width) <> "  " <> label
+    end)
   end
 
-  defp op_string(%{op: :input}), do: ""
-  defp op_string(%{op: op, args: []}), do: " = #{op}"
+  @max_inline_sum_operands 4
 
-  defp op_string(%{op: op, args: args}) do
-    args_string = Enum.map_join(args, ", ", fn {key, value} -> "#{key}: #{inspect(value)}" end)
-    " = #{op} (#{args_string})"
+  defp explain_rows(trace, prefix, child_prefix) do
+    row = {prefix <> describe(trace), label(trace.meta)}
+    children = Enum.filter(trace.operands, &expandable?/1)
+    last_index = length(children) - 1
+
+    child_rows =
+      children
+      |> Enum.with_index()
+      |> Enum.flat_map(fn
+        {child, ^last_index} -> explain_rows(child, child_prefix <> "└─ ", child_prefix <> "   ")
+        {child, _index} -> explain_rows(child, child_prefix <> "├─ ", child_prefix <> "│  ")
+      end)
+
+    [row | child_rows]
   end
 
-  defp meta_string(meta) when map_size(meta) == 0, do: ""
-  defp meta_string(meta), do: " " <> inspect(meta)
+  defp expandable?(%__MODULE__{operands: [], meta: meta}), do: map_size(meta) > 0
+  defp expandable?(%__MODULE__{}), do: true
+
+  defp describe(%{op: :input} = trace), do: value_string(trace)
+  defp describe(trace), do: value_string(trace) <> " = " <> formula(trace)
+
+  defp formula(%{op: :add, operands: [a, b]}), do: "#{value_string(a)} + #{value_string(b)}"
+  defp formula(%{op: :sub, operands: [a, b]}), do: "#{value_string(a)} − #{value_string(b)}"
+  defp formula(%{op: :mult, operands: [a, b]}), do: "#{value_string(a)} × #{value_string(b)}"
+  defp formula(%{op: :div, operands: [a, b]}), do: "#{value_string(a)} ÷ #{value_string(b)}"
+  defp formula(%{op: :inverse, operands: [a]}), do: "1 ÷ #{value_string(a)}"
+  defp formula(%{op: :abs, operands: [a]}), do: "|#{value_string(a)}|"
+  defp formula(%{op: :round, operands: [a], args: args}), do: "round(#{value_string(a)}, #{args[:decimals]})"
+  defp formula(%{op: :convert_unit, operands: [a], args: args}), do: "#{value_string(a)} → #{args[:unit]}"
+
+  defp formula(%{op: :sum, operands: operands}) when operands != [] and length(operands) <= @max_inline_sum_operands do
+    Enum.map_join(operands, " + ", &value_string/1)
+  end
+
+  defp formula(%{op: :sum, operands: operands}), do: "sum of #{length(operands)}"
+
+  defp label(meta) do
+    {name, rest} = Map.pop(meta, :name)
+
+    rest_parts =
+      rest
+      |> Enum.sort_by(fn {key, _value} -> format_meta_value(key) end)
+      |> Enum.map(fn {key, value} -> "#{format_meta_value(key)}: #{format_meta_value(value)}" end)
+
+    name_parts = if Map.has_key?(meta, :name), do: [format_meta_value(name)], else: []
+
+    Enum.join(name_parts ++ rest_parts, " · ")
+  end
+
+  # Lists are inspected because String.Chars would treat them as charlists
+  defp format_meta_value(value) when is_binary(value), do: value
+  defp format_meta_value(value) when is_nil(value) or is_list(value), do: inspect(value)
+
+  defp format_meta_value(value) do
+    if String.Chars.impl_for(value), do: Kernel.to_string(value), else: inspect(value)
+  end
 
   defp value_string(trace), do: Quantity.to_string(%Quantity{value: trace.value, unit: trace.unit})
 
