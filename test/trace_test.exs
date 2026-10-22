@@ -251,13 +251,13 @@ defmodule Quantity.TraceTest do
       assert Trace.explain(Quantity.abs(q)) == "4 m = |-4 m|"
 
       converted = ~Q[1234E3 Wh] |> Quantity.annotate(%{}) |> Quantity.convert_unit("MWh", 6)
-      assert Trace.explain(converted) == "1.234 MWh = 1234E3 Wh / 10^6"
+      assert Trace.explain(converted) == "1.234 MWh = 1234E3 Wh / 10^6 Wh/MWh"
 
       to_mm = ~Q[25.2 m] |> Quantity.annotate(%{}) |> Quantity.convert_unit("mm", -3)
-      assert Trace.explain(to_mm) == "252E2 mm = 25.2 m * 10^3"
+      assert Trace.explain(to_mm) == "252E2 mm = 25.2 m * 10^3 mm/m"
 
       renamed = ~Q[5 kWh] |> Quantity.annotate(%{}) |> Quantity.convert_unit("kilowatt_hour", 0)
-      assert Trace.explain(renamed) == "5 kilowatt_hour = 5 kWh"
+      assert Trace.explain(renamed) == "5 kilowatt_hour = 5 kWh * 1 kilowatt_hour/kWh"
 
       few = Quantity.sum!([q, ~Q[1 m], ~Q[2 m]])
       assert Trace.explain(few) == "-1 m = -4 m + 1 m + 2 m"

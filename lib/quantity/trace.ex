@@ -154,11 +154,13 @@ defmodule Quantity.Trace do
 
   defp formula(%{op: :convert_unit, operands: [a], args: args}) do
     exponent = args[:exponent]
+    old_unit = a.unit
+    new_unit = args[:unit]
 
     cond do
-      exponent > 0 -> "#{value_string(a)} / 10^#{exponent}"
-      exponent < 0 -> "#{value_string(a)} * 10^#{-exponent}"
-      true -> value_string(a)
+      exponent > 0 -> "#{value_string(a)} / 10^#{exponent} #{ratio_unit(old_unit, new_unit)}"
+      exponent < 0 -> "#{value_string(a)} * 10^#{-exponent} #{ratio_unit(new_unit, old_unit)}"
+      true -> "#{value_string(a)} * 1 #{ratio_unit(new_unit, old_unit)}"
     end
   end
 
@@ -167,6 +169,14 @@ defmodule Quantity.Trace do
   end
 
   defp formula(%{op: :sum, operands: operands}), do: "sum of #{length(operands)}"
+
+  defp ratio_unit(numerator, denominator) do
+    1
+    |> Decimal.new()
+    |> Quantity.new({:div, numerator, denominator})
+    |> Quantity.to_string()
+    |> String.replace_prefix("1 ", "")
+  end
 
   defp label(meta) do
     {name, rest} = Map.pop(meta, :name)
