@@ -1,9 +1,13 @@
 defmodule Quantity.Math do
   @moduledoc """
-  Functions for doing math with Quantities
+  Functions for doing math with Quantities.
+
+  All functions accept `opts` with a `:meta` key that records the operation with metadata, see `Quantity.Trace`.
   """
 
   import Kernel, except: [div: 2]
+
+  alias Quantity.Trace
 
   @doc """
   Add two Quantities, keeping the unit
@@ -17,12 +21,14 @@ defmodule Quantity.Math do
   iex> add(~Q[10 goats], ~Q[40 sheep])
   :error
   """
-  @spec add(Quantity.t(), Quantity.t()) :: {:ok, Quantity.t()} | :error
-  def add(%{unit: unit} = a, %{unit: unit} = b) do
-    {:ok, Quantity.new(Decimal.add(a.value, b.value), unit)}
+  @spec add(Quantity.t(), Quantity.t(), Quantity.opts()) :: {:ok, Quantity.t()} | :error
+  def add(a, b, opts \\ [])
+
+  def add(%{unit: unit} = a, %{unit: unit} = b, opts) do
+    {:ok, a.value |> Decimal.add(b.value) |> Quantity.new(unit) |> Trace.record(:add, [a, b], opts)}
   end
 
-  def add(_, _) do
+  def add(_, _, _) do
     :error
   end
 
@@ -32,9 +38,9 @@ defmodule Quantity.Math do
   iex> add!(~Q[50.94 kWh], ~Q[49.40 kWh])
   ~Q[100.34 kWh]
   """
-  @spec add!(Quantity.t(), Quantity.t()) :: Quantity.t()
-  def add!(a, b) do
-    case add(a, b) do
+  @spec add!(Quantity.t(), Quantity.t(), Quantity.opts()) :: Quantity.t()
+  def add!(a, b, opts \\ []) do
+    case add(a, b, opts) do
       {:ok, result} ->
         result
 
@@ -54,12 +60,14 @@ defmodule Quantity.Math do
   iex> sub(~Q[2 bananas], ~Q[1 apple])
   :error
   """
-  @spec sub(Quantity.t(), Quantity.t()) :: {:ok, Quantity.t()} | :error
-  def sub(%{unit: unit} = a, %{unit: unit} = b) do
-    {:ok, Quantity.new(Decimal.sub(a.value, b.value), unit)}
+  @spec sub(Quantity.t(), Quantity.t(), Quantity.opts()) :: {:ok, Quantity.t()} | :error
+  def sub(a, b, opts \\ [])
+
+  def sub(%{unit: unit} = a, %{unit: unit} = b, opts) do
+    {:ok, a.value |> Decimal.sub(b.value) |> Quantity.new(unit) |> Trace.record(:sub, [a, b], opts)}
   end
 
-  def sub(_, _) do
+  def sub(_, _, _) do
     :error
   end
 
@@ -69,9 +77,9 @@ defmodule Quantity.Math do
   iex> sub!(~Q[99 problems], ~Q[2 problems])
   ~Q[97 problems]
   """
-  @spec sub!(Quantity.t(), Quantity.t()) :: Quantity.t()
-  def sub!(a, b) do
-    case sub(a, b) do
+  @spec sub!(Quantity.t(), Quantity.t(), Quantity.opts()) :: Quantity.t()
+  def sub!(a, b, opts \\ []) do
+    case sub(a, b, opts) do
       {:ok, result} ->
         result
 
@@ -94,23 +102,17 @@ defmodule Quantity.Math do
   iex> sum([])
   :error
   """
-  @spec sum([Quantity.t()]) :: {:ok, Quantity.t()} | :error
+  @spec sum([Quantity.t()], Quantity.opts()) :: {:ok, Quantity.t()} | :error
+  def sum(quantities, opts \\ [])
 
-  def sum([]), do: :error
+  def sum([], _opts), do: :error
 
-  def sum(quantities) do
-    {first, remaining} = quantities |> List.pop_at(0)
-
-    remaining
-    |> Enum.reduce_while(first, fn quantity, acc ->
-      case add(quantity, acc) do
-        {:ok, result} -> {:cont, result}
-        :error -> {:halt, :error}
-      end
-    end)
-    |> case do
-      :error -> :error
-      result -> {:ok, result}
+  def sum([%{unit: unit} = first | remaining] = quantities, opts) do
+    if Enum.all?(remaining, &(&1.unit == unit)) do
+      value = Enum.reduce(remaining, first.value, &Decimal.add(&1.value, &2))
+      {:ok, value |> Quantity.new(unit) |> Trace.record(:sum, quantities, opts)}
+    else
+      :error
     end
   end
 
@@ -133,10 +135,12 @@ defmodule Quantity.Math do
   iex> sum([~Q[1 EUR], ~Q[2 DKK]], -2, "EUR")
   :error
   """
-  @spec sum([Quantity.t()], integer, String.t()) :: {:ok, Quantity.t()} | :error
-  def sum([], exp, unit), do: {:ok, Quantity.new(0, exp, unit)}
+  @spec sum([Quantity.t()], integer, String.t(), Quantity.opts()) :: {:ok, Quantity.t()} | :error
+  def sum(quantities, exp, unit, opts \\ [])
 
-  def sum(quantities, _exp, _unit), do: quantities |> sum()
+  def sum([], exp, unit, opts), do: {:ok, 0 |> Quantity.new(exp, unit) |> Trace.record(:sum, [], opts)}
+
+  def sum(quantities, _exp, _unit, opts), do: sum(quantities, opts)
 
   @doc """
   Sum a list of Quantities with identical units, raises ArgumentError on error
@@ -144,9 +148,9 @@ defmodule Quantity.Math do
   iex> sum!([~Q[123 DKK], ~Q[10 DKK], ~Q[39 DKK]])
   ~Q[172 DKK]
   """
-  @spec sum!([Quantity.t()]) :: Quantity.t()
-  def sum!(quantities) do
-    case sum(quantities) do
+  @spec sum!([Quantity.t()], Quantity.opts()) :: Quantity.t()
+  def sum!(quantities, opts \\ []) do
+    case sum(quantities, opts) do
       {:ok, result} ->
         result
 
@@ -171,9 +175,9 @@ defmodule Quantity.Math do
   iex> sum!([~Q[1 apples], ~Q[2 apples]], -2, "pears")
   ~Q[3 apples]
   """
-  @spec sum!([Quantity.t()], integer, String.t()) :: Quantity.t()
-  def sum!(quantities, exp, unit) do
-    case sum(quantities, exp, unit) do
+  @spec sum!([Quantity.t()], integer, String.t(), Quantity.opts()) :: Quantity.t()
+  def sum!(quantities, exp, unit, opts \\ []) do
+    case sum(quantities, exp, unit, opts) do
       {:ok, result} ->
         result
 
@@ -199,17 +203,14 @@ defmodule Quantity.Math do
   iex> Quantity.div(~Q[15 $], ~Q[10 $])
   ~Q[1.5]
   """
-  @spec div(Quantity.t(), Quantity.t() | Decimal.t() | integer) :: Quantity.t()
-  def div(%Quantity{} = quantity, scalar) when is_integer(scalar) do
-    div(quantity, Quantity.new(scalar, 0, 1))
-  end
+  @spec div(Quantity.t(), Quantity.t() | Decimal.t() | integer, Quantity.opts()) :: Quantity.t()
+  def div(%Quantity{} = q1, divisor, opts \\ []) do
+    q2 = to_quantity(divisor)
 
-  def div(%Quantity{} = quantity, %Decimal{} = scalar) do
-    div(quantity, Quantity.new(scalar, 1))
-  end
-
-  def div(%Quantity{} = q1, %Quantity{} = q2) do
-    Quantity.new(Decimal.div(q1.value, q2.value), {:div, q1.unit, q2.unit})
+    q1.value
+    |> Decimal.div(q2.value)
+    |> Quantity.new({:div, q1.unit, q2.unit})
+    |> Trace.record(:div, [q1, q2], opts)
   end
 
   @doc """
@@ -218,9 +219,13 @@ defmodule Quantity.Math do
   iex> Quantity.inverse(~Q[10 DKK/m³])
   ~Q[0.1 m³/DKK]
   """
-  @spec inverse(Quantity.t()) :: Quantity.t()
-  def inverse(%Quantity{} = quantity) do
-    div(Quantity.new(Decimal.new(1), 1), quantity)
+  @spec inverse(Quantity.t(), Quantity.opts()) :: Quantity.t()
+  def inverse(%Quantity{} = quantity, opts \\ []) do
+    1
+    |> Decimal.new()
+    |> Decimal.div(quantity.value)
+    |> Quantity.new({:div, 1, quantity.unit})
+    |> Trace.record(:inverse, [quantity], opts)
   end
 
   @doc """
@@ -238,17 +243,14 @@ defmodule Quantity.Math do
   iex> Quantity.mult(~Q[15 $/banana], ~Q[4 banana])
   ~Q[60 $]
   """
-  @spec mult(Quantity.t(), Quantity.t() | Decimal.t() | integer) :: Quantity.t()
-  def mult(%Quantity{} = quantity, scalar) when is_integer(scalar) do
-    mult(quantity, Quantity.new(scalar, 0, 1))
-  end
+  @spec mult(Quantity.t(), Quantity.t() | Decimal.t() | integer, Quantity.opts()) :: Quantity.t()
+  def mult(%Quantity{} = q1, factor, opts \\ []) do
+    q2 = to_quantity(factor)
 
-  def mult(%Quantity{} = quantity, %Decimal{} = scalar) do
-    mult(quantity, Quantity.new(scalar, 1))
-  end
-
-  def mult(%Quantity{} = q1, %Quantity{} = q2) do
-    Quantity.new(Decimal.mult(q1.value, q2.value), {:mult, q1.unit, q2.unit})
+    q1.value
+    |> Decimal.mult(q2.value)
+    |> Quantity.new({:mult, q1.unit, q2.unit})
+    |> Trace.record(:mult, [q1, q2], opts)
   end
 
   @doc """
@@ -260,8 +262,12 @@ defmodule Quantity.Math do
   iex> Quantity.round(~Q[0.5 DKK], 2)
   ~Q[0.50 DKK]
   """
-  def round(quantity, decimal_count) do
-    Quantity.new(Decimal.round(quantity.value, decimal_count, :half_up), quantity.unit)
+  @spec round(Quantity.t(), integer, Quantity.opts()) :: Quantity.t()
+  def round(quantity, decimal_count, opts \\ []) do
+    quantity.value
+    |> Decimal.round(decimal_count, :half_up)
+    |> Quantity.new(quantity.unit)
+    |> Trace.record(:round, [quantity], opts, decimals: decimal_count)
   end
 
   @doc """
@@ -273,8 +279,15 @@ defmodule Quantity.Math do
   iex> Quantity.abs(~Q[100.0 L])
   ~Q[100.0 L]
   """
-  @spec abs(Quantity.t()) :: Quantity.t()
-  def abs(quantity) do
-    Quantity.new(Decimal.abs(quantity.value), quantity.unit)
+  @spec abs(Quantity.t(), Quantity.opts()) :: Quantity.t()
+  def abs(quantity, opts \\ []) do
+    quantity.value
+    |> Decimal.abs()
+    |> Quantity.new(quantity.unit)
+    |> Trace.record(:abs, [quantity], opts)
   end
+
+  defp to_quantity(%Quantity{} = quantity), do: quantity
+  defp to_quantity(%Decimal{} = scalar), do: Quantity.new(scalar, 1)
+  defp to_quantity(scalar) when is_integer(scalar), do: Quantity.new(scalar, 0, 1)
 end

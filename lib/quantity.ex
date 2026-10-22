@@ -7,30 +7,50 @@ defmodule Quantity do
 
   @type t :: %__MODULE__{
           value: Decimal.t(),
-          unit: unit
+          unit: unit,
+          trace: Quantity.Trace.t() | nil
         }
 
   @type unit :: base_unit | {:div | :mult, unit, unit}
   @type base_unit :: String.t() | 1
 
+  @typedoc """
+  Options accepted by calculation functions. `:meta` attaches metadata to the operation and starts tracing,
+  see `Quantity.Trace`.
+  """
+  @type opts :: [meta: Quantity.Trace.meta()]
+
   defstruct [
     :value,
-    :unit
+    :unit,
+    trace: nil
   ]
 
-  defdelegate add!(quantity_1, quantity_2), to: Math
-  defdelegate add(quantity_1, quantity_2), to: Math
-  defdelegate div(dividend, divisor), to: Math
-  defdelegate inverse(quantity), to: Math
-  defdelegate mult(quantity, quantity_or_scalar), to: Math
-  defdelegate round(quantity, decimals), to: Math
-  defdelegate sub!(quantity_1, quantity_2), to: Math
-  defdelegate sub(quantity_1, quantity_2), to: Math
-  defdelegate sum!(quantities), to: Math
-  defdelegate sum!(quantities, exp, unit), to: Math
-  defdelegate sum(quantities), to: Math
-  defdelegate sum(quantities, exp, unit), to: Math
-  defdelegate abs(quantity), to: Math
+  defdelegate add!(quantity_1, quantity_2, opts \\ []), to: Math
+  defdelegate add(quantity_1, quantity_2, opts \\ []), to: Math
+  defdelegate div(dividend, divisor, opts \\ []), to: Math
+  defdelegate inverse(quantity, opts \\ []), to: Math
+  defdelegate mult(quantity, quantity_or_scalar, opts \\ []), to: Math
+  defdelegate round(quantity, decimals, opts \\ []), to: Math
+  defdelegate sub!(quantity_1, quantity_2, opts \\ []), to: Math
+  defdelegate sub(quantity_1, quantity_2, opts \\ []), to: Math
+  defdelegate sum!(quantities, opts \\ []), to: Math
+  defdelegate sum!(quantities, exp, unit, opts \\ []), to: Math
+  defdelegate sum(quantities, opts \\ []), to: Math
+  defdelegate sum(quantities, exp, unit, opts \\ []), to: Math
+  defdelegate abs(quantity, opts \\ []), to: Math
+
+  @doc """
+  Attaches metadata to a quantity and starts tracing its calculations, see `Quantity.Trace`.
+
+  On an already traced quantity the metadata is merged into the latest step, with new keys overriding existing ones.
+
+  iex> q = Quantity.annotate(~Q[10 kWh], %{device_id: 7})
+  iex> q.trace.meta
+  %{device_id: 7}
+  """
+  @spec annotate(t, Quantity.Trace.meta()) :: t
+  defdelegate annotate(quantity, meta), to: Quantity.Trace
 
   @doc """
   Builds a new Quantity from a Decimal and a unit
@@ -250,7 +270,7 @@ defmodule Quantity do
   """
   @spec equals?(t, t) :: boolean
   def equals?(q1, q2) do
-    reduce(q1) == reduce(q2)
+    q1.unit == q2.unit and Decimal.normalize(q1.value) == Decimal.normalize(q2.value)
   end
 
   @doc """
@@ -292,9 +312,12 @@ defmodule Quantity do
   iex> ~Q[25.2 m] |> Quantity.convert_unit("mm", -3)
   ~Q[252E2 mm]
   """
-  @spec convert_unit(t, String.t(), integer) :: t
-  def convert_unit(quantity, new_unit, exponent) do
-    new(Decimal.new(quantity.value.sign, quantity.value.coef, quantity.value.exp - exponent), new_unit)
+  @spec convert_unit(t, String.t(), integer, opts) :: t
+  def convert_unit(quantity, new_unit, exponent, opts \\ []) do
+    quantity.value.sign
+    |> Decimal.new(quantity.value.coef, quantity.value.exp - exponent)
+    |> new(new_unit)
+    |> Quantity.Trace.record(:convert_unit, [quantity], opts, unit: new_unit, exponent: exponent)
   end
 
   @doc """
@@ -346,8 +369,12 @@ defmodule Quantity do
   end
 
   defimpl Inspect do
-    def inspect(quantity, _options) do
+    def inspect(%{trace: nil} = quantity, _options) do
       "~Q[#{@for.to_string(quantity)}]"
+    end
+
+    def inspect(quantity, _options) do
+      "#Quantity<#{@for.to_string(quantity)}, traced>"
     end
   end
 

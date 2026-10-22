@@ -154,6 +154,33 @@ Quantity.mult(~Q[10 m/s*s], ~Q[5 s])
 # ~Q[50 m/s]
 ```
 
+#### Tracing calculations
+
+A Quantity can record how it was calculated, so the end result explains itself. Tracing is opt-in: annotate an input with `Quantity.annotate/2`, or pass `meta:` to any calculation function. Every result derived from a traced quantity is traced too. Metadata is a free-form map owned by the caller.
+
+```elixir
+invoice_line =
+  ~Q[10.000 kWh]
+  |> Quantity.annotate(%{device_id: 7, from: ~D[2026-01-01], to: ~D[2026-01-31]})
+  |> Quantity.mult(~d[0.5], meta: %{name: "reduction factor"})
+  |> Quantity.mult(~Q[2.5 DKK/kWh], meta: %{name: "conversion factor"})
+  |> Quantity.round(3)
+# #Quantity<12.500 DKK, traced>
+
+Quantity.Trace.explain(invoice_line) |> IO.puts()
+# 12.500 DKK = round (decimals: 3)
+#   12.50000 DKK = mult %{name: "conversion factor"}
+#     5.0000 kWh = mult %{name: "reduction factor"}
+#       10.000 kWh %{to: ~D[2026-01-31], from: ~D[2026-01-01], device_id: 7}
+#       0.5
+#     2.5 DKK/kWh
+
+Quantity.Trace.to_map(invoice_line)
+# %{"version" => 1, "trace" => %{"op" => "round", "value" => "12.500 DKK", ...}}
+```
+
+The trace is a tree of `Quantity.Trace` structs in the `trace` field, where each node holds the result at that step. Untraced quantities and scalars used along the way appear as leaves without metadata. `equals?/2`, `compare/2`, `to_string/1` and JSON encoding ignore the trace, but a traced quantity is not `==` to its untraced counterpart.
+
 #### The ~Q and ~d sigils
 
 `Quantity` has a special `sigil_Q/2` sigil, as seen above. Quantities can be created using the `~Q` sigil, and they are printed as `~Q` when inspected.
@@ -181,12 +208,13 @@ import Quantity.Sigils, only: [sigil_d: 2]
 
 #### Data structure
 
-Underneath, a `Quantity` is simply a map consisting of `value` and `unit`, where `value` is a `Decimal.t()` and `unit` a `String.t()`:
+Underneath, a `Quantity` is simply a map consisting of `value`, `unit` and `trace`, where `value` is a `Decimal.t()`, `unit` a `String.t()` and `trace` is `nil` unless the calculation is traced:
 
 ```elixir
 ~Q[99 problems] |> IO.inspect(structs: false)
 %{
   __struct__: Quantity,
+  trace: nil,
   unit: "problems",
   value: %{__struct__: Decimal, coef: 99, exp: 0, sign: 1}
 }
